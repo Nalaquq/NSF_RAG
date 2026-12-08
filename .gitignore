@@ -1,0 +1,30 @@
+# --- Corpus: the documents the vector database is built from (not committed) ----------------
+# Everything under context/ is ignored EXCEPT the high-level knowledge files, which are committed.
+# Rebuild the corpus with: python3 tools/fetch_textbooks.py (textbooks) and by copying in project files.
+/context/*
+!/context/knowledge.md
+!/context/gis_textbooks/
+/context/gis_textbooks/*
+!/context/gis_textbooks/catalog.md
+
+# --- Generated -------------------------------------------------------------------------------
+# inventory CSVs, textbook status, and later the Parquet vector database
+/data/
+*.parquet
+
+# --- Python / tooling ------------------------------------------------------------------------
+/.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# --- Local / secrets -------------------------------------------------------------------------
+.env
+.env.*
+*.key
+.claude/settings.local.json
+.DS_Store
+
+# Runtime logs
+/logs/

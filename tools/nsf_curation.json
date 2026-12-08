@@ -1,0 +1,34 @@
+{
+  "_comment": "Curation rules for tools/curate_context.py. Decision 2026-12-08: keep only scientific and technical material from the NSF CIVIC folder. Everything not listed under keep/extract is MOVED (not deleted) to archive_dir. Page ranges are 1-based and inclusive.",
+  "folder": "NSF CIVIC (Univ of Arkansas)",
+  "archive_dir": "~/nsf_rag_archive",
+  "keep": [
+    "UA2026-512 Phase 2/7 Project Work/2025-07-16 river sampling GPS readme.txt",
+    "UA2026-512 Phase 2/7 Project Work/2025-11-26 training activity notes.txt",
+    "UA2026-512 Phase 2/7 Project Work/GIS training plan week2.txt"
+  ],
+  "extract": [
+    {
+      "source": "UA2025-468 Phase 1 (closed)/6 Proposal and Budget/2024-04-30 Phase 1 full proposal draft (NSF 178388).pdf",
+      "output": "UA2025-468 Phase 1 (closed)/6 Proposal and Budget/2024-04-30 Phase 1 proposal - science sections.pdf",
+      "pages": [[4, 4], [6, 16], [25, 28], [117, 118]],
+      "sections": "Project summary (p4); project description and references (p6-16); facilities and equipment (p25-28); data management plan (p117-118). Dropped: cover/certification pages, budgets and justifications, biosketches, current and pending support, collaborator lists, personnel list, letter."
+    },
+    {
+      "source": "UA2026-512 Phase 2/6 Proposal and Budget/2025-03-03 Phase 2 submitted proposal.pdf",
+      "output": "UA2026-512 Phase 2/6 Proposal and Budget/2025-03-03 Phase 2 proposal - science sections.pdf",
+      "pages": [[3, 3], [5, 23], [38, 41], [114, 115]],
+      "sections": "Project summary (p3); project description and references (p5-23); facilities and equipment (p38-41); data management and sharing plan (p114-115). Dropped: cover/certification pages, budgets and justifications, biosketches, current and pending support, collaborator lists, synergistic activities, mentoring plan, letters, personnel list."
+    }
+  ],
+  "notes": {
+    "UA2025-468 Phase 1 (closed)/6 Proposal and Budget/Klehm NSF CIVIC Project Description.pdf": "duplicate of pages 6-12 of the Phase 1 science extract",
+    "UA2025-468 Phase 1 (closed)/6 Proposal and Budget/Klehm NSF CIVIC Proposal Summary.pdf": "duplicate of page 4 of the Phase 1 science extract",
+    "UA2025-468 Phase 1 (closed)/6 Proposal and Budget/NSF CIVIC-Alaska Reviews and Panel Summary (1).pdf": "confidential panel reviews (evaluation, not project science)",
+    "UA2025-468 Phase 1 (closed)/7 Project Work/Discussion Points CIVIC.docx": "community-relations and staffing discussion, not technical",
+    "UA2025-468 Phase 1 (closed)/7 Project Work/Phase I Task List for Nalaquq.docx": "project-management task list",
+    "UA2026-512 Phase 2/9 AIEW Supplement Request (separate)/NSF CIVIC Projects AIEW Supplemental Fund Request .docx": "separate AI-literacy funding request, not project science",
+    "UA2025-468 Phase 1 (closed)/6 Proposal and Budget/2024-04-30 Phase 1 full proposal draft (NSF 178388).pdf": "full proposal; science pages kept as an extract",
+    "UA2026-512 Phase 2/6 Proposal and Budget/2025-03-03 Phase 2 submitted proposal.pdf": "full proposal; science pages kept as an extract"
+  }
+}
