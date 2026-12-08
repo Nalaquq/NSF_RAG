@@ -21,6 +21,7 @@ GENERATED_BLOCK = re.compile(r"<!-- BEGIN (?:AUTO-INVENTORY|TEXTBOOK STATUS).*?<
 
 def clean(text: str) -> str:
     text = text.replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n").replace("\xa0", " ")
+    text = re.sub("[\u200b\u200c\u200d\u2060\ufeff]", "", text)          # zero-width characters
     text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)            # re-join hyphenated line breaks
     text = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
@@ -57,6 +58,8 @@ class _TextFromHTML(HTMLParser):
                  "select", "template"}
     SKIP_CLASS = re.compile(r"(^|[\s_-])(nav|navbar|navigation|sidebar\d*|header|footer|menu|breadcrumbs?|"
                             r"widget|toc-sidebar|skip-link)($|[\s_-])", re.I)
+    SKIP_ROLES = {"navigation", "banner", "contentinfo", "complementary", "search", "menu", "menubar"}
+    STRUCTURAL = {"html", "body", "main", "article"}
     MAIN_TAGS = {"main", "article"}
     HEADINGS = {"h1", "h2", "h3"}
     BLOCK = {"p", "div", "section", "article", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -82,8 +85,13 @@ class _TextFromHTML(HTMLParser):
             if tag == "br":
                 self._emit("\n")
             return
-        marker = " ".join(v or "" for k, v in attrs if k in ("class", "id", "role"))
-        skips = tag in self.SKIP_TAGS or bool(marker and self.SKIP_CLASS.search(marker)) or "navigation" in marker
+        a = dict(attrs)
+        marker = " ".join(a.get(k) or "" for k in ("class", "id"))
+        skips = (tag in self.SKIP_TAGS
+                 or (a.get("role") or "").lower() in self.SKIP_ROLES
+                 # Class/id hints never apply to the page structure itself: Docusaurus sites put
+                 # class="navigation-with-keyboard" on <body>, which would hide the whole page.
+                 or (tag not in self.STRUCTURAL and bool(marker and self.SKIP_CLASS.search(marker))))
         mains = tag in self.MAIN_TAGS
         self.stack.append((tag, skips, mains))
         self.skip_depth += skips
@@ -132,16 +140,25 @@ class _TextFromHTML(HTMLParser):
         return main if len(main.strip()) > 200 else "".join(self.parts)
 
 
-def extract_html(path: Path) -> tuple[str, list[Section]]:
-    parser = _TextFromHTML()
-    raw = path.read_bytes()
+def decode_html(raw: bytes) -> str:
     text = raw.decode("utf-8", errors="replace")
-    if "�" in text[:5000]:                               # older pages (e.g. NOAA) are Windows-1252
+    if "\ufffd" in text[:5000]:                               # older pages (e.g. NOAA) are Windows-1252
         text = raw.decode("cp1252", errors="replace")
-    parser.feed(text)
+    return text
+
+
+def html_to_text(html: str) -> tuple[str, str]:
+    """(title, readable text) from an HTML string. Used for local files and for web pages."""
+    parser = _TextFromHTML()
+    parser.feed(html)
     parser.close()
-    title = " ".join((parser.first_heading or parser.title).split())
-    return title, [(None, clean(parser.text()))]
+    title = clean(parser.first_heading or parser.title)
+    return " ".join(title.split()), clean(parser.text())
+
+
+def extract_html(path: Path) -> tuple[str, list[Section]]:
+    title, text = html_to_text(decode_html(path.read_bytes()))
+    return title, [(None, text)]
 
 
 def extract_text(path: Path) -> tuple[str, list[Section]]:

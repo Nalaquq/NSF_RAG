@@ -41,6 +41,17 @@ numbers, EPSG codes, exact ArcGIS menu names. Check those against the cited sour
 wrong, add the right fact to `context/knowledge.md` (see "Adding new data" in the readme). It will use it
 from then on.
 
+## Internet search
+Once a search key has been added (see "Internet search" in the readme), the agent can look things up online.
+You'll see lines like *Searching the web for "ArcGIS Pro georeference"…* and *Reading https://pro.arcgis.com/…*,
+and web pages are listed under **Web sources** at the bottom of the answer.
+
+- The free search plan allows 1,000 searches a month, and the agent stops itself at 900. Repeated searches are free.
+- The search words go to the search company, so don't type names or private project details into questions
+  you expect it to search for. Your documents never leave the computer.
+- Pages it read are **not** added to its knowledge automatically. To keep a good one, run
+  `python3 tools/review_web_pages.py` and approve it.
+
 ## Adding data
 See **"Adding new data to the vector database"** in the main `readme.md`. For GIS datasets, fill in a
 data card from `docs/templates/gis-data-card.md`.

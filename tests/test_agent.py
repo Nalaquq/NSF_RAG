@@ -347,3 +347,14 @@ def test_draft_written_before_a_tool_call_is_not_shown(api):
 def test_answer_without_tool_call_is_sent_in_full_when_held(api):
     tc, _ = api([{"say": "One two three."}])
     assert ask(tc, "Question?", stream=True).startswith("One two three.")
+
+
+def test_html_class_hints_never_hide_the_page_body(tmp_path):
+    """Regression: Docusaurus puts class="navigation-with-keyboard" on <body> (docs.emlid.com)."""
+    page = tmp_path / "d.html"
+    page.write_text('<html><body class="navigation-with-keyboard"><nav class="navbar">Menu</nav>'
+                    '<div role="navigation">Side links</div><main><article><h1>Base setup</h1>'
+                    '<p>Place the base station over a known point.</p></article></main></body></html>')
+    title, [(_, text)] = extract.extract_html(page)
+    assert title == "Base setup" and "Place the base station over a known point." in text
+    assert "Menu" not in text and "Side links" not in text

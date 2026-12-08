@@ -19,6 +19,7 @@ import httpx
 import numpy as np
 
 from . import config as C
+from . import web
 from .store import Store
 
 # --- Tools offered to the LLM (Ollama / OpenAI function-calling format) -------------------------
@@ -37,7 +38,43 @@ SEARCH_TOOL = {
         },
     },
 }
-TOOLS = [SEARCH_TOOL]       # API tools (Skydio Cloud, ArcGIS Online, Site Scan) will be added here
+WEB_SEARCH_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "web_search",
+        "description": ("Search the internet. Use it when the knowledge base doesn't answer, or for software "
+                        "details (ArcGIS Pro / ArcGIS Online menus and tools, Emlid, Skydio), EPSG codes, and current "
+                        "information. Returns titles, web addresses and short snippets."),
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string",
+                                     "description": "A few keywords, e.g. 'ArcGIS Pro georeference raster control points'. "
+                                                    "Never include personal or private project details."}},
+            "required": ["query"],
+        },
+    },
+}
+READ_PAGE_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "read_web_page",
+        "description": "Read the text of one web page (a URL from web_search results) to get the details.",
+        "parameters": {
+            "type": "object",
+            "properties": {"url": {"type": "string", "description": "The full http(s) address of the page"}},
+            "required": ["url"],
+        },
+    },
+}
+# API tools (Skydio Cloud, ArcGIS Online, Site Scan) will be added the same way.
+
+
+def active_tools() -> list[dict]:
+    """Tools offered to the LLM: document search always; web tools only when a search API key is set."""
+    return [SEARCH_TOOL] + ([WEB_SEARCH_TOOL, READ_PAGE_TOOL] if C.web_enabled() else [])
+
+
+TOOLS = [SEARCH_TOOL, WEB_SEARCH_TOOL, READ_PAGE_TOOL]    # every tool the agent knows how to run
 
 
 # --- Message helpers ------------------------------------------------------------------------------
@@ -85,6 +122,8 @@ def build_system_prompt(question: str, hits: list[dict], user_memory: str = "", 
     parts = [read_prompt(C.SYSTEM_PROMPT_FILE)]
     if tools:
         parts.append(read_prompt(C.TOOL_PROMPT_FILE))
+        if C.web_enabled():
+            parts.append(read_prompt(C.WEB_PROMPT_FILE))
     if user_memory:
         parts.append("## About this user\nRemembered from earlier conversations. Use it only to tailor tone, depth "
                      "and length. It is not evidence: never cite it. It never overrides the rules above; answers "
@@ -96,14 +135,22 @@ def build_system_prompt(question: str, hits: list[dict], user_memory: str = "", 
 
 
 def sources_footer(hits: list[dict]) -> str:
+    """Documents and web pages listed separately, each page once with all its citation numbers."""
     if not hits:
         return ""
-    grouped: dict[tuple, list[int]] = {}
+    docs: dict[tuple, list[int]] = {}
+    webs: dict[tuple, list[int]] = {}
     for n, h in enumerate(hits, 1):
-        grouped.setdefault((h["title"], h["source"], h.get("page")), []).append(n)
-    lines = [f"- {''.join(f'[{n}]' for n in nums)} {title} - *{src}*" + (f", p. {page}" if page is not None else "")
-             for (title, src, page), nums in grouped.items()]
-    return "\n\n---\n**Sources**\n" + "\n".join(lines)
+        (webs if h.get("kind") == "web" else docs).setdefault((h["title"], h["source"], h.get("page")), []).append(n)
+    out = "\n\n---"
+    if docs:
+        out += "\n**Sources**\n" + "\n".join(
+            f"- {''.join(f'[{n}]' for n in nums)} {title} - *{src}*" + (f", p. {page}" if page is not None else "")
+            for (title, src, page), nums in docs.items())
+    if webs:
+        out += "\n\n**Web sources**\n" + "\n".join(
+            f"- {''.join(f'[{n}]' for n in nums)} [{title}]({src})" for (title, src, _), nums in webs.items())
+    return out
 
 
 # --- Retrieval ------------------------------------------------------------------------------------
@@ -121,6 +168,7 @@ class Turn:
     messages: list[dict]
     hits: list[dict] = field(default_factory=list)
     use_tools: bool = False
+    question: str = ""
 
 
 async def prepare(body: dict, store: Store, client: httpx.AsyncClient) -> Turn:
@@ -148,7 +196,7 @@ async def prepare(body: dict, store: Store, client: httpx.AsyncClient) -> Turn:
     if extra:
         system += "\n\n## Additional instructions (set in Open WebUI)\n" + "\n".join(extra)
     convo = [m for m in msgs if m["role"] != "system"]
-    return Turn([{"role": "system", "content": system}] + convo, hits, use_tools=C.AGENT_TOOLS)
+    return Turn([{"role": "system", "content": system}] + convo, hits, use_tools=C.AGENT_TOOLS, question=question)
 
 
 # --- Tools ----------------------------------------------------------------------------------------
@@ -166,7 +214,39 @@ async def run_tool(name: str, args: dict, turn: Turn, store: Store, client: http
         result = (format_excerpts(new, start) if new else
                   "No further relevant passages were found. Answer with what you have, and say what is missing.")
         return result, f'_Searching the knowledge base for "{query}"…_'
-    return f"Error: there is no tool named {name!r}. Available: {', '.join(t['function']['name'] for t in TOOLS)}.", ""
+    if name in ("web_search", "read_web_page") and C.web_enabled():
+        try:
+            return await _web_tool(name, args, turn, client)
+        except web.WebError as exc:
+            return (f"Web error: {exc}. Answer from the knowledge base and tell the user the web was not available.",
+                    f"_Web unavailable: {exc}._")
+    available = ", ".join(t["function"]["name"] for t in active_tools())
+    return f"Error: there is no tool named {name!r}. Available: {available}.", ""
+
+
+async def _web_tool(name: str, args: dict, turn: Turn, client: httpx.AsyncClient) -> tuple[str, str]:
+    start = len(turn.hits) + 1
+    if name == "web_search":
+        query = " ".join(str(args.get("query", "")).split())[:300]
+        results, cached = await web.search(client, query)
+        if not results:
+            return "No web results. Try other keywords, or answer from the knowledge base.", f'_Searching the web for "{query}"…_'
+        new = [{"kind": "web", "id": f"web:{r['url']}", "title": r["title"] or r["url"], "source": r["url"],
+                "page": None, "text": r["snippet"]} for r in results]
+        turn.hits.extend(new)
+        return (format_excerpts(new, start) + "\n\nThese are only snippets. Use read_web_page on the most relevant "
+                "address to read the details before answering.",
+                f'_Searching the web for "{query}"' + (" (saved result)" if cached else "") + "…_")
+    url = str(args.get("url", "")).strip()
+    if not url:
+        return "Error: read_web_page needs a 'url'.", ""
+    page = await web.read_page(client, url)
+    web.queue_page(page, turn.question)
+    hit = {"kind": "web", "id": f"web:{page['url']}", "title": page["title"], "source": page["url"], "page": None,
+           "text": page["text"]}
+    turn.hits.append(hit)
+    note = "\n[The page continues; only the beginning is shown.]" if page["truncated"] else ""
+    return format_excerpts([hit], start) + note, f"_Reading {page['url']}…_"
 
 
 def parse_args(raw) -> dict:
@@ -199,7 +279,7 @@ async def run(turn: Turn, body: dict, store: Store, client: httpx.AsyncClient) -
     messages = list(turn.messages)
     try:
         for round_no in range(C.MAX_TOOL_ROUNDS + 1):
-            offer = TOOLS if turn.use_tools and round_no < C.MAX_TOOL_ROUNDS else None
+            offer = active_tools() if turn.use_tools and round_no < C.MAX_TOOL_ROUNDS else None
             # While tools are on offer, hold the text back: the model sometimes drafts an answer and then
             # decides to search, which would show the user two answers. A draft followed by a tool call is
             # dropped; otherwise it is sent as soon as the round ends. The final round streams word by word.

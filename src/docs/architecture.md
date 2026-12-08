@@ -46,6 +46,7 @@ Response to user     Tool-chain     "Accesses       Tools
 | OLLAMA / LLM calls tools | `agent.run` (tool loop) + `agent.TOOLS` | **Working** with `search_documents`; `qwen2.5:7b` is the prototype default, and the model choice is still open |
 | Accesses the DB | `store.Store.search` | **Working** (top 6, floor 0.70, ≤3 per file) |
 | Corpus documents | `ingest.py` + `extract.py`: PDF, HTML, MD, TXT | **Working** (40 files → 6,133 chunks); EPUB, Word and Excel not yet |
+| Tools: internet (not in the sketch; added by decision 8) | `web.py` + `web_search` / `read_web_page` | **Working** once a Tavily/Brave key is in `.env`; pages go to a review queue |
 | User upload documents | upload → append | Planned |
 | Scheduled API checker + API calls | Skydio / AGOL / Site Scan clients + scheduler | Planned; needs API access details |
 | Append results to DB | `ingest.py` (incremental by SHA-256) | **Working** for corpus files |

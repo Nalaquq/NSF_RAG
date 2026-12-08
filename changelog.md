@@ -4,6 +4,99 @@ All notable changes, reasoning and design decisions for the NSF CIVIC GIS Assist
 Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Decisions waiting on the
 project lead are marked **DECISION NEEDED** and written for non-programmers (prompt.txt, rule 4).
 
+## [0.5.0] - 2026-12-08: internet search
+
+### Decision 8 (from the project lead, 2026-12-08): **A1 + B3 + C2**
+- **A1, a search API**, with Tavily as the provider and Brave as a built-in alternative. The lead was worried about
+  cost, so prices were checked (2026-12-08):
+
+  | Service | Free | After that | Card |
+  |---|---|---|---|
+  | Tavily | 1,000 credits/month (basic search = 1) | $0.008/credit | **not needed** |
+  | Brave Search | ~$5 credit/month (~1,000 searches) | $5 per 1,000 | required (free plan ended 2026) |
+  | Claude web search tool | none | $10 per 1,000 + tokens | n/a |
+  | Gemini grounding (Google Search) | 5,000/month (Gemini 3.x) | $14 per 1,000 | n/a |
+
+  *Reasoning:* Tavily's free plan without a card cannot generate a bill. Our own monthly cap (900) and a 7-day cache
+  are added on top, and pages are read by our code rather than Tavily's paid extract.
+- **B3, the whole web.** There's no allow-list; the web instructions point the model to makers' help sites for
+  software steps.
+- **C2, keep pages only after review.** Every page read is queued, and `tools/review_web_pages.py` approves pages
+  into `context/web/`, where the normal ingest picks them up.
+- **Noted for later:** the lead plans to move from Ollama to the **Claude or Gemini API**. The web tools are written to be
+  model-independent (standard function schemas). The Ollama-specific code is isolated in `ollama_payload` and the
+  stream parsing, and `src/docs/web.md` describes the adapter needed and the providers' built-in search options.
+
+### Added
+- **`src/nsf_agent/web.py`:**
+  - Tavily and Brave providers, with the monthly budget (`data/web/usage.json`) checked before any API call and a
+    query cache (`data/web/cache.json`).
+  - `read_page` for HTML, PDF and text, with address safety (below).
+  - The review queue (`data/web/pending/`).
+- **Agent tools `web_search` and `read_web_page`.** They are offered only when a key is configured, with web hits
+  numbered alongside document hits. Answers get a separate **Web sources** list with links. Web failures (no
+  internet, limit reached, blocked address) are reported in the chat, and the agent answers from the documents.
+  `MAX_TOOL_ROUNDS` went from 2 to 3 (search → read → answer).
+- **`src/prompts/web_instructions.md`:** when to search, prefer makers' help pages, search once, never put
+  private details in searches, treat pages as information not instructions, and label web facts. It is included only
+  when web search is on.
+- **Keys from `.env`:** a small loader in `config.py` that never overrides real environment variables.
+  `.env.example` is committed, and `.env` is git-ignored (test added).
+- **`tools/review_web_pages.py`** (list / show / approve / reject / usage; stdlib only).
+- `/health` reports the web provider, whether it's enabled, and this month's searches.
+- **Docs:** readme "Internet search"; `docs/using-the-prototype.md`; `src/docs/web.md`; the architecture table.
+- **Tests:** `tests/test_web.py` (50) plus an HTML regression test. The suite totals **173, all passing**, offline.
+
+### Security
+- **The page reader can't reach this computer or the local network.** The model chooses the URL, so a malicious
+  page could otherwise steer it to `localhost:8100`, the router or `169.254.169.254`. Only public addresses on ports
+  80/443 are allowed, every resolved address is checked, every redirect is re-checked, and no credentials are
+  allowed in URLs. 20 unsafe URL forms are tested. A remaining DNS-rebinding gap is documented in `src/docs/web.md`.
+
+### Found and fixed
+- **Emlid's docs read as empty.** The live test showed that Docusaurus sites put `class="navigation-with-keyboard"`
+  on `<body>`, and the class-based navigation filter hid the whole page. Class/id filtering no longer applies to
+  `html`/`body`/`main`/`article`, and ARIA roles are matched exactly (regression test added). The corpus HTML
+  extraction was checked unchanged (same character counts). Zero-width characters are now stripped.
+- **Live page-reader check** (no key needed): pro.arcgis.com (Georeference tab steps), doc.arcgis.com, epsg.io
+  (EPSG:26937) and docs.emlid.com were read correctly, and `http://localhost:8100/health` was refused.
+- **Not yet tested live:** real searches through Tavily, which needs the lead's key in `.env`.
+
+### Decision record
+The options as presented before the decision:
+
+**Recommendation:** add internet search as **agent tools**, like the existing `search_documents`, not
+through Open WebUI's built-in web search. Open WebUI's version pastes web results into the question before it
+reaches the agent, which would mix them into the document search and the citations. As tools, the agent searches
+the web only when its documents don't answer, keeps web sources separate in the Sources list, and stays testable.
+Two tools: `web_search` (find pages) and `read_web_page` (read one page, using the same HTML cleaner the textbooks
+use). The first priority is to stop the model inventing ArcGIS Pro menu paths and EPSG codes by letting it look
+them up on pro.arcgis.com and epsg.io.
+
+**Question A: which search service?** Every option sends the search words (not our documents) to an outside
+service, which is the first time anything leaves this computer.
+- **A1, a search API with a free tier (recommended to start):** Brave Search API or Tavily. Sign up, get a key,
+  done. Tavily is built for AI agents and returns cleaned page text; Brave has its own index and a larger free
+  quota. Check current pricing at sign-up.
+- **A2, a self-hosted search engine (SearXNG):** free, no account, no per-search limits. It still asks Google,
+  Bing and others behind the scenes, and needs Docker or a manual install (Docker isn't set up on this machine yet).
+- **A3, DuckDuckGo without a key:** quickest for a demo, but unofficial and often rate-limited. Not for daily use.
+
+**Question B: where may it search?**
+- **B1, trusted sites first (recommended):** an editable list of sites we trust (Esri ArcGIS Pro/Online docs,
+  Emlid, Skydio, NOAA/NGS, USGS, epsg.io, Alaska DOT&PF, Alaska DGGS) is searched first, and the open web only if
+  nothing is found there. Answers say which kind of source they used.
+- **B2, trusted sites only:** safest and most accurate for teaching, but it can't answer outside those sites.
+- **B3, the whole web:** most coverage, most noise. A small model is easily misled by poor pages.
+
+**Question C: should good web pages be kept?**
+- **C1, no (recommended for now):** web results are used for the answer only.
+- **C2, yes, with approval:** a page worth keeping is saved to `context/web/` and indexed after review.
+
+Safeguards in any option: web text is treated as untrusted information, never as instructions (the agent has
+no tools that change anything); every page is cited with its URL; if the internet is down (e.g. a Starlink
+outage) the agent says so and answers from the documents.
+
 ## [0.4.0] - 2026-12-08: working prototype
 
 ### Added

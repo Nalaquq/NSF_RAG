@@ -133,5 +133,8 @@ async def reload(authorization: str | None = Header(None)):
 
 @app.get("/health")
 async def health():
+    from . import web
     return {"ok": store is not None, "chunks": len(store) if store else 0, "chat_model": C.CHAT_MODEL,
-            "embed_model": C.EMBED_MODEL, "tools": C.AGENT_TOOLS, "error": store_error or None}
+            "embed_model": C.EMBED_MODEL, "tools": [t["function"]["name"] for t in agent.active_tools()] if C.AGENT_TOOLS else [],
+            "web": {"provider": C.WEB_SEARCH_PROVIDER, "enabled": C.web_enabled(), **web.usage()},
+            "error": store_error or None}

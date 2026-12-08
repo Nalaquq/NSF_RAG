@@ -7,7 +7,8 @@
 | `ingest.py` | `context/` → `data/vectors.parquet` (incremental by SHA-256) |
 | `store.py` | Loads the Parquet file into a NumPy matrix; cosine search with a score floor, per-file cap, and exclusions |
 | `agent.py` | Retrieval, system-prompt assembly, the tool registry and the tool-calling loop, and the Sources footer |
-| `server.py` | FastAPI: `/v1/models`, `/v1/chat/completions` (SSE and JSON), `/search`, `/reload`, `/health` |
+| `web.py` | Internet search and page reading, cost guards, address safety, review queue (see [web.md](web.md)) |
+| `server.py` | FastAPI: `/v1/models`, `/v1/chat/completions` (SSE and JSON), `/search`, `/reload`, `/health` (includes web status) |
 
 ## Ingest
 - `find_files` walks `context/` without following symlinks, skips dot-files, `~$*`, `:Zone.Identifier` and
@@ -39,7 +40,7 @@
 4. System prompt = `system_prompt.md` + `tool_instructions.md` (if tools are on) + memory + question + numbered
    excerpts. Both files are re-read on every request. Any Open WebUI system prompt is appended under
    "Additional instructions".
-5. Loop (≤ `MAX_TOOL_ROUNDS` rounds with tools, then one round without): stream `/api/chat` from Ollama with
+5. Loop (≤ `MAX_TOOL_ROUNDS` = 3 rounds with tools, then one round without): stream `/api/chat` from Ollama with
    `tools=[search_documents]`, `temperature=TEMPERATURE` (0.2 unless the request sets one) and
    `num_ctx=NUM_CTX`.
    - In rounds where tools are offered, text is held back: if the round ends in a tool call, the draft is

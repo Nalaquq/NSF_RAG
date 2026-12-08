@@ -24,6 +24,9 @@ COMMITTED = [
     "tests/test_gitignore.py",
     "docs/open-textbooks.md",
     "src/docs/architecture.md",
+    ".env.example",
+    "src/prompts/web_instructions.md",
+    "tools/review_web_pages.py",
 ]
 IGNORED = [
     "context/Stork_Thesis.pdf",
@@ -40,6 +43,9 @@ IGNORED = [
     ".venv/bin/python",
     "tools/__pycache__/crawl_context.cpython-310.pyc",
     ".env",
+    ".env.local",
+    "data/web/pending/abc123def456.json",
+    "context/web/some-page-abc123def456.md",
 ]
 
 
